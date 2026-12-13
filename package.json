@@ -1,0 +1,19 @@
+{
+  "name": "voicetwin",
+  "version": "1.0.0",
+  "description": "VoiceTwin - 목소리를 분석하고 복제해서, 텍스트 읽기·실시간 대화·API로 쓰는 앱",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/run-tests.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "multer": "^2.0.2",
+    "ws": "^8.18.0"
+  }
+}
