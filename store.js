@@ -4,7 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
-const DATA_DIR = process.env.DATA_DIR || './data';
+// Railway에서 Volume을 붙이면 RAILWAY_VOLUME_MOUNT_PATH 가 자동으로 생겨서 DATA_DIR 변수 없이도 됨
+const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || './data';
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
