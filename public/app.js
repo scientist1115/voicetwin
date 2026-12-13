@@ -83,7 +83,7 @@ async function init() {
   const warn = [];
   if (!h.passwordRequired) warn.push('APP_PASSWORD 가 설정되지 않아서 누구나 들어올 수 있어요. 배포했다면 Railway Variables 에 꼭 넣어 주세요.');
   if (!h.fish) warn.push('FISH_API_KEY 가 없어서 목소리 복제·말하기가 안 돼요.');
-  if (!h.groq) warn.push('GROQ_API_KEY 가 없어서 받아쓰기·실시간 대화가 안 돼요.');
+  if (!h.groq) warn.push('GROQ_API_KEY 가 없어서 받아쓰기와 말 속도 분석이 안 돼요.');
   if (warn.length) { $('#banner').innerHTML = warn.map(esc).join('<br>'); $('#banner').classList.remove('hidden'); }
 
   if (h.passwordRequired) {
@@ -100,6 +100,9 @@ const SCRIPTS = [
   () => '혹시 내일 시간 괜찮으면, 학교 끝나고 같이 도서관 가서 과제 할래?',
   () => '와, 진짜 대박이다! 이걸 우리가 직접 만들었다니 믿기지가 않아.',
   () => '숫자는 하나, 둘, 셋, 넷, 다섯. 영어로는 one, two, three, four, five라고 말해요.',
+  () => '그때는 정말 미안했어. 내가 너무 서둘렀던 것 같아. 다음엔 더 조심할게.',
+  () => '여러분, 안녕하세요! 오늘 발표할 주제는 바로 인공지능 목소리 복제 기술입니다.',
+  () => '음, 글쎄… 잘 모르겠는데? 한번 생각해 보고 내일 다시 얘기해 줄게.',
 ];
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
@@ -133,7 +136,7 @@ function renderScripts() {
     .join('');
 
   const total = S.takes.reduce((a, t) => a + t.duration, 0);
-  $('#meterFill').style.width = Math.min(100, (total / 45) * 100) + '%';
+  $('#meterFill').style.width = Math.min(100, (total / 60) * 100) + '%';
   $('#meterText').textContent = `녹음 ${total.toFixed(0)}초`;
   updateCloneBtn();
 }
@@ -149,7 +152,7 @@ function updateCloneBtn() {
   $('#cloneBtn').disabled = missing.length > 0 || !!S.recording;
   $('#cloneHint').textContent = missing.length
     ? '필요한 것: ' + missing.join(', ')
-    : total < 30 ? '지금도 되지만, 30초 이상 녹음하면 더 비슷해져요' : '준비됐어요!';
+    : total < 60 ? '지금도 되지만, 1분 이상 녹음하면 더 비슷해져요' : '준비됐어요!';
 }
 
 $('#voiceName').addEventListener('input', renderScripts);
@@ -261,58 +264,177 @@ async function addTake(key, label, blob) {
   }
 }
 
+function stat(k, v, unit, d, tag) {
+  return `<div class="stat"><div class="k">${k}</div><div class="v">${v ?? '-'}${unit && v != null ? `<small>${unit}</small>` : ''}</div>${tag ? `<div class="d"><span class="tag">${esc(tag)}</span></div>` : ''}${d ? `<div class="d muted">${d}</div>` : ''}</div>`;
+}
+function statText(k, text, d) {
+  return `<div class="stat"><div class="k">${k}</div><div class="v txt">${esc(text)}</div>${d ? `<div class="d muted">${d}</div>` : ''}</div>`;
+}
+
 function renderAnalysis() {
   const box = $('#analysis');
   if (!S.takes.length) {
-    box.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 21c-4-3-7-6-7-11a7 7 0 0 1 14 0c0 5-3 8-7 11z"/><path d="M12 21V10M12 14l-3-2M12 12l3-2"/></svg><div>녹음하면 여기에 목소리 특징이 나타나요</div></div>`;
+    S.summary = null;
+    box.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 21c-4-3-7-6-7-11a7 7 0 0 1 14 0c0 5-3 8-7 11z"/><path d="M12 21V10M12 14l-3-2M12 12l3-2"/></svg><div>녹음하면 여기에 목소리 특징이 나타나요</div><div class="small">음높이 · 음색 · 맑기 · 말 속도 · 쉼 · 억양 · 녹음 품질</div></div>`;
     return;
   }
-  const sum = VT.summarize(S.takes.map((t) => t.analysis), S.takes.map((t) => t.transcript));
+  const sum = VT.summarize(S.takes.map((t) => t.analysis), S.takes.map((t) => t.transcript), S.takes.map((t) => t.label));
   S.summary = sum;
-  const tips = [];
-  if (sum.snrDb != null && sum.snrDb < 25) tips.push('배경 잡음이 좀 있어요. 조용한 곳에서 다시 녹음하면 더 비슷해져요.');
-  if (sum.clipPercent > 0.1) tips.push('소리가 너무 커서 찢어진 부분이 있어요. 마이크에서 조금 떨어져 주세요.');
-  if (sum.loudnessDb < -32) tips.push('소리가 작아요. 마이크에 조금 더 가까이 말해 주세요.');
-  const q = tips.length
-    ? `<div class="quality warn">${tips.map(esc).join('<br>')}</div>`
-    : `<div class="quality">녹음 품질이 좋아요. 복제하기 좋은 상태예요 🌱</div>`;
+  if (!S.takes.some((t) => t.key === S.contourKey)) S.contourKey = S.takes[S.takes.length - 1].key;
+  const p = sum.readinessParts;
+  const level = sum.readiness >= 80 ? '아주 좋아요' : sum.readiness >= 60 ? '괜찮아요' : '조금 더 녹음해 주세요';
+  const rateNote = sum.pace !== '-' ? sum.pace : !S.health?.groq ? 'Groq 키가 있어야 계산돼요' : S.takes.some((t) => t.transcribing) ? '받아쓰는 중…' : '받아쓴 글이 없어요';
+  const snrLabel = sum.snrDb == null ? '-' : sum.snrDb >= 35 ? '아주 깨끗해요' : sum.snrDb >= 25 ? '깨끗해요' : '잡음이 있어요';
+  const e = sum.endings;
 
   box.innerHTML = `
-    <div class="stats">
-      <div class="stat"><div class="k">평균 음높이</div><div class="v">${sum.pitchMedianHz ?? '-'}<small>Hz</small></div><div class="d"><span class="tag">${esc(sum.register)}</span></div></div>
-      <div class="stat"><div class="k">음높이 범위</div><div class="v">${sum.pitchRangeSemitones ?? '-'}<small>반음</small></div><div class="d muted">${sum.pitchLowHz ?? '-'}~${sum.pitchHighHz ?? '-'} Hz</div></div>
-      <div class="stat"><div class="k">억양</div><div class="v" style="font-size:16px">${esc(sum.intonation)}</div><div class="d muted">변화폭 ${sum.intonationSd ?? '-'} 반음</div></div>
-      <div class="stat"><div class="k">말 속도</div><div class="v">${sum.syllablesPerSec ?? '-'}<small>음절/초</small></div><div class="d muted">${esc(sum.pace === '-' ? (S.health?.groq ? '받아쓰기 후 계산' : 'Groq 키 필요') : sum.pace)}</div></div>
-      <div class="stat wide"><div class="k">음높이 흐름 (마지막 녹음)</div><canvas class="contour" id="contour"></canvas></div>
+    <div class="profile">
+      <div class="profile-text">${esc(sum.profile)}</div>
+      <div class="row between small" style="margin-top:12px"><b>복제 준비도</b><span><b class="ready-num">${sum.readiness}</b> / 100 · ${level}</span></div>
+      <div class="meter-bar"><div class="meter-fill" style="width:${sum.readiness}%"></div></div>
+      <div class="muted small" style="margin-top:6px">말한 길이 ${p.length}/40 · 녹음 품질 ${p.quality}/25 · 찢어짐 없음 ${p.clipping}/15 · 다양한 말투 ${p.variety}/20</div>
+      ${sum.tips.length ? `<ul class="tips">${sum.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     </div>
-    ${q}
-    <p class="muted small" style="margin:10px 0 0">녹음 ${sum.duration}초 중 실제 말한 시간 ${sum.speechSeconds}초 · 잡음 대비 목소리 ${sum.snrDb ?? '-'}dB</p>`;
-  drawContour($('#contour'), S.takes[S.takes.length - 1].analysis, sum.pitchMedianHz);
+
+    <h4 class="sec">음높이</h4>
+    <div class="stats">
+      ${stat('평균 음높이', sum.pitchMedianHz, 'Hz', null, sum.register)}
+      ${stat('음높이 범위', sum.pitchRangeSemitones, '반음', `${sum.pitchLowHz ?? '-'} ~ ${sum.pitchHighHz ?? '-'} Hz (아래 10%~위 10%)`)}
+      ${statText('억양', sum.intonation, `평균에서 벗어나는 정도 ${sum.intonationSd ?? '-'} 반음`)}
+      ${statText('음높이 안정도', sum.stability, `0.016초마다 음높이가 바뀌는 정도 ${sum.jitterPct ?? '-'}%`)}
+    </div>
+    <div class="chart-head"><span class="k">음높이 흐름</span><div class="chips-sel">${S.takes.map((t) => `<button class="${t.key === S.contourKey ? 'on' : ''}" data-contour="${t.key}">${esc(t.label.replace('문장 ', ''))}</button>`).join('')}</div></div>
+    <canvas class="chart" id="contour"></canvas>
+    <div class="chart-head"><span class="k">음높이 분포 · 가장 많이 쓰는 높이</span></div>
+    <canvas class="chart short" id="hist"></canvas>
+
+    <h4 class="sec">음색</h4>
+    <div class="stats">
+      ${stat('음색 밝기', sum.centroidHz, 'Hz', '소리 에너지의 무게중심. 높을수록 밝은 소리', sum.timbre)}
+      ${stat('맑기 (배음 대 잡음)', sum.hnrDb, 'dB', '높을수록 맑고, 낮을수록 허스키·숨소리', sum.clarity)}
+      ${stat('고음 에너지', sum.tiltDb, 'dB', '1~5kHz 에너지 ÷ 1kHz 아래 에너지. 클수록 또렷함')}
+      ${stat('울림 비율', sum.voicedRatio, '%', '말한 시간 중 성대가 울린(모음·유성음) 비율')}
+    </div>
+    <div class="chart-head"><span class="k">주파수 분포 · 평균 스펙트럼</span></div>
+    <canvas class="chart" id="spectrum"></canvas>
+
+    <h4 class="sec">말하는 습관</h4>
+    <div class="stats">
+      ${stat('말 속도', sum.syllablesPerSec, '음절/초', rateNote)}
+      ${stat('쉼', sum.pausesPerMin, '회/분', `${esc(sum.pauseStyle)} · 0.2초 넘는 쉼 ${sum.pauseCount}번, 평균 ${sum.pauseAvg ?? '-'}초`)}
+      ${stat('강약', sum.loudnessSd, 'dB', '말하는 동안 소리 크기가 바뀌는 정도', sum.dynamics)}
+      ${statText('문장 끝 억양', `↗ ${e.up} · ↘ ${e.down} · → ${e.flat}`, '올라감 · 내려감 · 평평. 질문은 올라가고 평서문은 내려가는 게 자연스러워요')}
+    </div>
+
+    <h4 class="sec">녹음 품질</h4>
+    <div class="stats">
+      ${stat('잡음 대비 목소리', sum.snrDb, 'dB', '25dB 이상이면 복제에 충분', snrLabel)}
+      ${stat('찢어진 소리', sum.clipPercent, '%', sum.clipPercent < 0.05 ? '없어요' : '마이크에서 조금 떨어져 주세요')}
+      ${stat('전체 녹음', sum.duration, '초', `실제로 말한 시간 ${sum.speechSeconds}초`)}
+      ${stat('가장 큰 소리', sum.loudnessDb, 'dBFS', '-20 ~ -6 사이가 알맞아요')}
+    </div>
+
+    <h4 class="sec">녹음별 분석</h4>
+    <div class="table-wrap"><table class="takes">
+      <thead><tr><th>녹음</th><th>길이</th><th>음높이</th><th>속도</th><th>끝 억양</th></tr></thead>
+      <tbody>${sum.perTake.map((t) => `<tr><td title="${esc(t.transcript)}">${esc(t.label)}</td><td>${t.duration}초</td><td>${t.pitchHz ?? '-'} Hz</td><td>${t.rate ?? '-'}</td><td>${esc(t.endingKo)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <p class="muted small" style="margin:12px 0 0">분석은 브라우저에서 계산한 추정치예요. 마이크와 방 환경에 따라 조금씩 달라질 수 있어요.</p>`;
+
+  drawContour($('#contour'), S.takes.find((t) => t.key === S.contourKey).analysis, sum.pitchMedianHz);
+  drawHist($('#hist'), sum);
+  drawSpectrum($('#spectrum'), sum.charts.bands);
 }
 
-function drawContour(cv, an, median) {
+$('#analysis').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-contour]');
+  if (!b) return;
+  S.contourKey = b.dataset.contour;
+  document.querySelectorAll('[data-contour]').forEach((x) => x.classList.toggle('on', x === b));
+  drawContour($('#contour'), S.takes.find((t) => t.key === S.contourKey).analysis, S.summary?.pitchMedianHz);
+});
+
+function setupCanvas(cv) {
   const dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext('2d');
   g.scale(dpr, dpr);
-  const lo = Math.log(60), hi = Math.log(420);
-  const yOf = (f) => h - 10 - ((Math.log(f) - lo) / (hi - lo)) * (h - 20);
-  const dur = an.frames.length ? an.frames[an.frames.length - 1].t || 1 : 1;
   g.font = '11px Pretendard, sans-serif';
-  g.fillStyle = '#8C8778';
+  return { g, w, h };
+}
+const C = { grid: '#E3E6DA', label: '#8C8778', main: '#2F4A3B', sage: '#8FA585', olive: '#A3AD7A', mint: '#C9E4D6' };
+
+function drawContour(cv, an, median) {
+  const { g, w, h } = setupCanvas(cv);
+  const L0 = 34, B = 18;
+  const lo = Math.log(60), hi = Math.log(420);
+  const yOf = (f) => h - B - ((Math.log(f) - lo) / (hi - lo)) * (h - B - 8);
+  const dur = an.frames.length ? an.frames[an.frames.length - 1].t || 1 : 1;
+  const xOf = (t) => L0 + (t / dur) * (w - L0 - 8);
+  g.fillStyle = C.label;
   [100, 200, 300].forEach((f) => {
-    g.strokeStyle = '#E3E6DA'; g.beginPath(); g.moveTo(30, yOf(f)); g.lineTo(w - 6, yOf(f)); g.stroke();
-    g.fillText(f + '', 4, yOf(f) + 4);
+    g.strokeStyle = C.grid; g.beginPath(); g.moveTo(L0, yOf(f)); g.lineTo(w - 8, yOf(f)); g.stroke();
+    g.fillText(f + 'Hz', 0, yOf(f) + 4);
   });
+  const step = dur > 12 ? 5 : dur > 5 ? 2 : 1;
+  for (let t = 0; t <= dur; t += step) g.fillText(t + '초', xOf(t) - 6, h - 4);
   if (median) {
-    g.setLineDash([4, 4]); g.strokeStyle = '#A3AD7A'; g.beginPath(); g.moveTo(30, yOf(median)); g.lineTo(w - 6, yOf(median)); g.stroke(); g.setLineDash([]);
+    g.setLineDash([4, 4]); g.strokeStyle = C.olive; g.beginPath(); g.moveTo(L0, yOf(median)); g.lineTo(w - 8, yOf(median)); g.stroke(); g.setLineDash([]);
   }
-  g.fillStyle = '#2F4A3B';
+  g.fillStyle = C.main;
   for (const f of an.frames) {
     if (!f.f0) continue;
-    g.beginPath(); g.arc(30 + (f.t / dur) * (w - 40), yOf(f.f0), 1.6, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(xOf(f.t), yOf(f.f0), 1.6, 0, Math.PI * 2); g.fill();
   }
+}
+
+function drawHist(cv, sum) {
+  const { g, w, h } = setupCanvas(cv);
+  const { hist, histEdges } = sum.charts;
+  const L0 = 34, B = 18;
+  const max = Math.max(1, ...hist);
+  const lo = Math.log(histEdges[0]), hi = Math.log(histEdges[histEdges.length - 1]);
+  const xOf = (f) => L0 + ((Math.log(f) - lo) / (hi - lo)) * (w - L0 - 8);
+  const top = hist.indexOf(Math.max(...hist));
+  hist.forEach((n, i) => {
+    const x0 = xOf(histEdges[i]) + 1, x1 = xOf(histEdges[i + 1]) - 1;
+    const bh = (n / max) * (h - B - 6);
+    g.fillStyle = i === top ? C.main : C.sage;
+    g.beginPath();
+    g.roundRect ? g.roundRect(x0, h - B - bh, x1 - x0, bh, [3, 3, 0, 0]) : g.rect(x0, h - B - bh, x1 - x0, bh);
+    g.fill();
+  });
+  g.fillStyle = C.label;
+  [80, 100, 150, 200, 300].forEach((f) => g.fillText(f + '', xOf(f) - 8, h - 4));
+  g.fillText('Hz', 4, h - 4);
+}
+
+function drawSpectrum(cv, bands) {
+  const { g, w, h } = setupCanvas(cv);
+  if (!bands.length) return;
+  const L0 = 34, B = 18;
+  const maxDb = Math.max(...bands.map((b) => b.db));
+  const RANGE = 60;
+  const lo = Math.log(80), hi = Math.log(8000);
+  const xOf = (f) => L0 + ((Math.log(f) - lo) / (hi - lo)) * (w - L0 - 8);
+  const yOf = (d) => 10 + (Math.min(RANGE, maxDb - d) / RANGE) * (h - B - 10);
+  g.fillStyle = C.label;
+  [0, -20, -40, -60].forEach((d) => {
+    g.strokeStyle = C.grid; g.beginPath(); g.moveTo(L0, yOf(maxDb + d)); g.lineTo(w - 8, yOf(maxDb + d)); g.stroke();
+    g.fillText(d + 'dB', 2, yOf(maxDb + d) + 4);
+  });
+  [[100, '100'], [250, '250'], [500, '500'], [1000, '1k'], [2000, '2k'], [4000, '4k'], [7000, '7k']].forEach(([f, t]) => g.fillText(t, xOf(f) - 8, h - 4));
+  g.beginPath();
+  g.moveTo(xOf(bands[0].hz), h - B);
+  bands.forEach((b) => g.lineTo(xOf(b.hz), yOf(b.db)));
+  g.lineTo(xOf(bands[bands.length - 1].hz), h - B);
+  g.closePath();
+  g.fillStyle = 'rgba(201, 228, 214, 0.7)';
+  g.fill();
+  g.beginPath();
+  bands.forEach((b, i) => (i ? g.lineTo : g.moveTo).call(g, xOf(b.hz), yOf(b.db)));
+  g.strokeStyle = C.main; g.lineWidth = 1.6; g.stroke();
 }
 
 $('#cloneBtn').addEventListener('click', async () => {
@@ -320,8 +442,8 @@ $('#cloneBtn').addEventListener('click', async () => {
   const fd = new FormData();
   fd.append('name', $('#voiceName').value.trim());
   fd.append('consent', $('#consent').checked ? 'true' : 'false');
-  fd.append('persona', $('#persona').value.trim());
-  fd.append('analysis', JSON.stringify(S.summary || null));
+  const { charts, ...saved } = S.summary || {};
+  fd.append('analysis', JSON.stringify(S.summary ? saved : null));
   fd.append('texts', JSON.stringify(S.takes.map((t) => t.transcript || '')));
   S.takes.forEach((t, i) => fd.append('audio', t.wav, `take${i + 1}.wav`));
   busy(btn, true);
@@ -330,7 +452,6 @@ $('#cloneBtn').addEventListener('click', async () => {
     toast(`“${v.name}” 목소리를 만들었어요!`);
     S.takes.forEach((t) => URL.revokeObjectURL(t.url));
     S.takes = [];
-    $('#persona').value = '';
     renderScripts();
     renderAnalysis();
     await loadVoices(v.id);
@@ -343,6 +464,15 @@ $('#cloneBtn').addEventListener('click', async () => {
 });
 
 // ----- 목소리 목록 -----
+function voiceDetail(a) {
+  const row = (k, v) => (v == null || v === '-' ? '' : `<div><span class="muted">${k}</span><b>${esc(v)}</b></div>`);
+  const u = (v, unit) => (v == null ? null : v + unit);
+  return `${a.profile ? `<p>${esc(a.profile)}</p>` : ''}<div class="detail-grid">
+    ${row('평균 음높이', u(a.pitchMedianHz, 'Hz'))}${row('음높이 범위', u(a.pitchRangeSemitones, '반음'))}
+    ${row('억양', a.intonation)}${row('음색', a.timbre)}${row('맑기', u(a.hnrDb, 'dB'))}
+    ${row('말 속도', u(a.syllablesPerSec, '음절/초'))}${row('쉼', u(a.pausesPerMin, '회/분'))}
+    ${row('녹음 길이', u(a.duration, '초'))}${row('복제 준비도', u(a.readiness, '/100'))}</div>`;
+}
 const STATE = { trained: '준비됨', training: '학습 중', created: '준비 중', failed: '실패' };
 async function loadVoices(selectId) {
   try {
@@ -352,12 +482,15 @@ async function loadVoices(selectId) {
   }
   const list = $('#voiceList');
   list.innerHTML = S.voices.length
-    ? S.voices.map((v) => `<div class="voice-row">
-        <div class="voice-avatar">${esc(v.name.slice(0, 1))}</div>
-        <div class="info"><div class="name">${esc(v.name)} <span class="tag ${v.state === 'failed' ? 'warn' : ''}">${STATE[v.state] || esc(v.state)}</span></div>
-          <div class="sub">${v.analysis ? `${esc(v.analysis.register)} · ${v.analysis.pitchMedianHz ?? '-'}Hz · ${esc(v.analysis.intonation)}` : ''}${v.persona ? ' · 말투: ' + esc(v.persona) : ''}</div></div>
-        <button class="btn sm ghost" data-persona="${v.id}">말투</button>
-        <button class="btn sm ghost danger" data-remove="${v.id}">삭제</button>
+    ? S.voices.map((v) => `<div class="voice-item">
+        <div class="voice-row">
+          <div class="voice-avatar">${esc(v.name.slice(0, 1))}</div>
+          <div class="info"><div class="name">${esc(v.name)} <span class="tag ${v.state === 'failed' ? 'warn' : ''}">${STATE[v.state] || esc(v.state)}</span></div>
+            <div class="sub">${v.analysis ? `${esc(v.analysis.register)} · ${v.analysis.pitchMedianHz ?? '-'}Hz · ${esc(v.analysis.timbre || v.analysis.intonation)}` : ''}</div></div>
+          ${v.analysis ? `<button class="btn sm ghost" data-detail="${v.id}">분석</button>` : ''}
+          <button class="btn sm ghost danger" data-remove="${v.id}">삭제</button>
+        </div>
+        ${v.analysis ? `<div class="voice-detail hidden" id="detail-${v.id}">${voiceDetail(v.analysis)}</div>` : ''}
       </div>`).join('')
     : `<div class="empty">아직 등록된 목소리가 없어요</div>`;
 
@@ -391,13 +524,7 @@ $('#voiceList').addEventListener('click', async (e) => {
     try { await api('/v1/voices/' + b.dataset.remove, { method: 'DELETE' }); toast('지웠어요'); loadVoices(); }
     catch (err) { toast(err.message, true); }
   }
-  if (b.dataset.persona) {
-    const v = S.voices.find((x) => x.id === b.dataset.persona);
-    const p = prompt('대화할 때 쓸 말투·성격 (비우면 기본)', v?.persona || '');
-    if (p === null) return;
-    try { await api('/v1/voices/' + v.id, { method: 'PATCH', json: { persona: p } }); toast('말투를 바꿨어요'); loadVoices(); }
-    catch (err) { toast(err.message, true); }
-  }
+  if (b.dataset.detail) $('#detail-' + b.dataset.detail)?.classList.toggle('hidden');
 });
 
 // ================= 2. 말하기 =================
@@ -443,244 +570,7 @@ $('#ttsBtn').addEventListener('click', async () => {
   }
 });
 
-// ================= 3. 실시간 대화 =================
-const L = {
-  active: false, ws: null, stream: null, ctx: null, analyser: null, loop: null,
-  rec: null, mime: '', speaking: false, speechStart: 0, lastVoice: 0, segStart: 0,
-  noise: 0.01, calibrateUntil: 0, playing: false, queue: [], audio: new Audio(),
-  currentTurn: -1, aiBubble: null,
-};
-
-function liveStatus(t) { $('#liveStatus').textContent = t; }
-function bubble(cls, text) {
-  const d = document.createElement('div');
-  d.className = 'bubble ' + cls;
-  d.textContent = text;
-  $('#chat').appendChild(d);
-  $('#chat').scrollTop = $('#chat').scrollHeight;
-  return d;
-}
-
-function connectWs(withMic) {
-  return new Promise((resolve, reject) => {
-    const voice_id = $('#liveVoice').value;
-    if (!voice_id) return reject(new Error('먼저 목소리를 등록해 주세요'));
-    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/v1/realtime');
-    ws.binaryType = 'arraybuffer';
-    L.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({
-      type: 'start', voice_id, password: S.pw, persona: $('#livePersona').value.trim() || undefined,
-      mime: L.mime || pickMime() || 'audio/webm', language: $('#liveLang').value,
-    }));
-    ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.type === 'ready') resolve(ws);
-      onLiveMessage(m);
-    };
-    ws.onerror = () => reject(new Error('서버에 연결하지 못했어요'));
-    ws.onclose = () => {
-      if (L.ws === ws) L.ws = null;
-      if (L.active && withMic) { liveStatus('연결이 끊겼어요. 다시 눌러 주세요'); stopLive(); }
-    };
-  });
-}
-
-function onLiveMessage(m) {
-  switch (m.type) {
-    case 'ready': liveStatus(L.active ? '듣고 있어요… 말해 보세요' : '연결됐어요'); break;
-    case 'transcribing': liveStatus('알아듣는 중…'); break;
-    case 'transcript':
-      if (m.empty) { liveStatus('잘 못 알아들었어요. 다시 말해 주세요'); break; }
-      bubble('me', m.text);
-      break;
-    case 'thinking':
-      L.currentTurn = m.turn;
-      stopPlayback();
-      L.aiBubble = bubble('ai', '…');
-      L.aiBubble.dataset.empty = '1';
-      liveStatus('생각 중…');
-      break;
-    case 'reply_delta':
-      if (m.turn !== L.currentTurn || !L.aiBubble) break;
-      if (L.aiBubble.dataset.empty) { L.aiBubble.textContent = ''; delete L.aiBubble.dataset.empty; }
-      L.aiBubble.textContent += m.text;
-      $('#chat').scrollTop = $('#chat').scrollHeight;
-      break;
-    case 'audio':
-      if (m.turn !== L.currentTurn) break;
-      enqueueAudio(m.data, m.mime);
-      break;
-    case 'done':
-      if (m.turn === L.currentTurn && L.aiBubble?.dataset.empty) L.aiBubble.remove();
-      if (!L.playing && !L.queue.length) liveStatus(L.active ? '듣고 있어요…' : '대기 중');
-      break;
-    case 'reset': $('#chat').innerHTML = ''; bubble('sys', '대화 기록을 지웠어요'); break;
-    case 'error': bubble('err', m.message); liveStatus(L.active ? '듣고 있어요…' : '대기 중'); break;
-  }
-}
-
-function enqueueAudio(b64, mime) {
-  const bin = atob(b64);
-  const arr = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  L.queue.push(URL.createObjectURL(new Blob([arr], { type: mime || 'audio/mpeg' })));
-  playNext();
-}
-function playNext() {
-  if (L.playing || !L.queue.length) return;
-  const url = L.queue.shift();
-  L.playing = true;
-  liveStatus('말하는 중… (끼어들어도 돼요)');
-  L.audio.src = url;
-  L.audio.onended = L.audio.onerror = () => {
-    URL.revokeObjectURL(url);
-    L.playing = false;
-    if (L.queue.length) playNext();
-    else liveStatus(L.active ? '듣고 있어요…' : '대기 중');
-  };
-  L.audio.play().catch(() => { L.playing = false; });
-}
-function stopPlayback() {
-  L.audio.pause();
-  L.queue.forEach((u) => URL.revokeObjectURL(u));
-  L.queue = [];
-  L.playing = false;
-}
-
-function startSegment() {
-  const chunks = [];
-  const rec = new MediaRecorder(L.stream, L.mime ? { mimeType: L.mime } : undefined);
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  rec.onstop = () => {
-    if (rec._send && L.ws?.readyState === 1) {
-      new Blob(chunks, { type: rec.mimeType || L.mime }).arrayBuffer().then((buf) => L.ws?.send(buf));
-    }
-  };
-  rec.start();
-  L.rec = rec;
-  L.segStart = performance.now();
-}
-function finishSegment(send) {
-  if (!L.rec) return;
-  L.rec._send = send;
-  if (L.rec.state === 'recording') L.rec.stop();
-  if (L.active) startSegment();
-}
-
-function vadTick() {
-  const buf = new Float32Array(L.analyser.fftSize);
-  L.analyser.getFloatTimeDomainData(buf);
-  let s = 0;
-  for (const x of buf) s += x * x;
-  const rms = Math.sqrt(s / buf.length);
-  const now = performance.now();
-  $('#micRing').style.transform = `scale(${1 + Math.min(0.35, rms * 6)})`;
-
-  if (now < L.calibrateUntil) { L.noise = Math.max(L.noise * 0.8 + rms * 0.2, 0.002); return; }
-  const thr = Math.max(0.012, L.noise * 2.8) * (L.playing ? 2.2 : 1);
-
-  if (rms > thr) {
-    if (!L.speaking) { L.speaking = true; L.speechStart = now; }
-    L.lastVoice = now;
-    // AI가 말하는 중에 사람이 말하면 끊기
-    if (L.playing && now - L.speechStart > 280) {
-      stopPlayback();
-      L.currentTurn = -1;
-      L.ws?.readyState === 1 && L.ws.send(JSON.stringify({ type: 'interrupt' }));
-      liveStatus('듣고 있어요…');
-    }
-  } else {
-    if (!L.speaking) L.noise = L.noise * 0.97 + rms * 0.03;
-    if (L.speaking && now - L.lastVoice > 750) {
-      L.speaking = false;
-      const dur = L.lastVoice - L.speechStart;
-      if (dur > 300) finishSegment(true);
-    } else if (!L.speaking && now - L.segStart > 8000) {
-      finishSegment(false); // 조용한 녹음은 버리고 새로 시작
-    }
-  }
-  if (L.speaking && now - L.speechStart > 20000) { L.speaking = false; finishSegment(true); }
-}
-
-async function startLive() {
-  if (!$('#liveVoice').value) return toast('먼저 목소리를 등록해 주세요', true);
-  if (!window.MediaRecorder) return toast('이 브라우저는 녹음을 지원하지 않아요', true);
-  try {
-    L.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch {
-    return toast('마이크를 쓸 수 없어요. 마이크 권한을 허용해 주세요', true);
-  }
-  // 모바일 자동재생 제한 풀기 (버튼 누른 순간에 한 번 재생)
-  L.audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-  L.audio.play().catch(() => {});
-
-  L.mime = pickMime();
-  L.active = true;
-  $('#micBtn').classList.add('live');
-  liveStatus('연결 중…');
-  try {
-    if (L.ws?.readyState === 1) L.ws.close();
-    await connectWs(true);
-  } catch (err) {
-    toast(err.message, true);
-    return stopLive();
-  }
-  L.ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const src = L.ctx.createMediaStreamSource(L.stream);
-  L.analyser = L.ctx.createAnalyser();
-  L.analyser.fftSize = 1024;
-  src.connect(L.analyser);
-  L.calibrateUntil = performance.now() + 600;
-  L.noise = 0.005;
-  startSegment();
-  L.loop = setInterval(vadTick, 40);
-  liveStatus('듣고 있어요… 말해 보세요');
-}
-
-function stopLive() {
-  L.active = false;
-  clearInterval(L.loop);
-  if (L.rec?.state === 'recording') { L.rec._send = false; L.rec.stop(); }
-  L.rec = null;
-  L.stream?.getTracks().forEach((t) => t.stop());
-  L.ctx?.close().catch(() => {});
-  L.ctx = null;
-  L.speaking = false;
-  stopPlayback();
-  L.ws?.close();
-  $('#micBtn').classList.remove('live');
-  $('#micRing').style.transform = '';
-  liveStatus('버튼을 눌러 대화를 시작하세요');
-}
-
-$('#micBtn').addEventListener('click', () => (L.active ? stopLive() : startLive()));
-
-async function sendLiveText() {
-  const text = $('#liveText').value.trim();
-  if (!text) return;
-  try {
-    if (!L.ws || L.ws.readyState !== 1) await connectWs(false);
-    $('#liveText').value = '';
-    // 글로 보낼 때도 자동재생이 되도록 (버튼/엔터를 누른 순간)
-    if (!L.playing) L.audio.play().catch(() => {});
-    L.ws.send(JSON.stringify({ type: 'text', text }));
-  } catch (err) {
-    toast(err.message, true);
-  }
-}
-$('#liveSend').addEventListener('click', sendLiveText);
-$('#liveText').addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && sendLiveText());
-$('#liveReset').addEventListener('click', () => {
-  if (L.ws?.readyState === 1) L.ws.send(JSON.stringify({ type: 'reset' }));
-  else { $('#chat').innerHTML = ''; }
-});
-$('#liveVoice').addEventListener('change', () => {
-  const v = S.voices.find((x) => x.id === $('#liveVoice').value);
-  $('#livePersona').placeholder = v?.persona ? '저장된 말투: ' + v.persona : '비워 두면 기본 말투로 대화해요';
-  if (L.ws) { L.active ? stopLive() : L.ws.close(); }
-});
-
-// ================= 4. API =================
+// ================= 3. API =================
 async function loadKeys() {
   try {
     const { keys } = await (await api('/api/keys')).json();
@@ -736,37 +626,10 @@ const r = await fetch("${base}/v1/tts", {
   body: JSON.stringify({ voice_id: "${vid}", text: "안녕하세요!" }),
 });
 const mp3 = Buffer.from(await r.arrayBuffer());`)),
-    ep('POST', '/v1/chat', '한 번 주고받는 대화. 글(text) 또는 녹음 파일(audio)을 보내면 답 글 + 복제 목소리 mp3(base64)를 줘요.', code(`
-const r = await fetch("${base}/v1/chat", {
-  method: "POST",
-  headers: { Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
-  body: JSON.stringify({
-    voice_id: "${vid}",
-    text: "오늘 기분 어때?",
-    history: [], // [{role:"user",content:"..."},{role:"assistant",content:"..."}]
-  }),
-});
-const { user_text, reply_text, audio_base64 } = await r.json();`)),
     ep('POST', '/v1/transcribe', '녹음 → 글 (multipart, 필드 <span class="inline-code">audio</span>, 선택 <span class="inline-code">language</span>=ko·en·auto)', code(`
 curl ${base}/v1/transcribe \\
   -H "Authorization: Bearer $VOICETWIN_KEY" \\
   -F audio=@voice.m4a -F language=ko`)),
-    ep('WS', '/v1/realtime', '실시간 대화. 말 한마디가 끝날 때마다 녹음을 바이너리로 보내면, 받아쓴 글 → 답 글(조각) → 문장별 목소리(mp3, base64) 순서로 와요.', code(`
-const ws = new WebSocket("${base.replace(/^http/, 'ws')}/v1/realtime");
-ws.onopen = () => ws.send(JSON.stringify({
-  type: "start", key: KEY, voice_id: "${vid}",
-  mime: "audio/webm", language: "ko",
-  persona: "친절한 영어 선생님", // 선택
-}));
-ws.onmessage = (e) => {
-  const m = JSON.parse(e.data);
-  // m.type: ready | transcript | thinking | reply_delta | audio | done | error
-  if (m.type === "audio") playMp3Base64(m.data); // m.seq 순서대로 옴
-};
-// 말 한마디 녹음이 끝나면:   ws.send(audioBlob)
-// 글로 보내기:              ws.send(JSON.stringify({ type: "text", text: "안녕" }))
-// AI 말 끊기:               ws.send(JSON.stringify({ type: "interrupt" }))
-// 대화 기록 지우기:          ws.send(JSON.stringify({ type: "reset" }))`)),
   ].join('');
   $('#apiDocs').querySelectorAll('pre .copy').forEach((b) => (b.onclick = () => copy(b.nextElementSibling.textContent)));
 }

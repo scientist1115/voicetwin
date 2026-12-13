@@ -31,10 +31,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
           말하기
         </button>
-        <button class="tab" data-tab="live">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M20 9h0a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v2l-3-2h-4"/></svg>
-          실시간 대화
-        </button>
         <button class="tab" data-tab="api">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>
           API
@@ -69,7 +65,7 @@
 
           <div class="panel">
             <h3><span class="step-num">2</span>문장 읽고 녹음하기</h3>
-            <p class="muted small" style="margin:-6px 0 12px">조용한 곳에서, 평소 말투로, 입과 마이크 사이를 한 뼘 정도 두고 읽어 주세요. 다 합쳐 30초~1분이면 충분해요.</p>
+            <p class="muted small" style="margin:-6px 0 12px">조용한 곳에서, 평소 말투로, 입과 마이크 사이를 한 뼘 정도 두고 읽어 주세요. 8문장을 다 읽으면 1분쯤 돼요. 많이 읽을수록 분석도 정확해지고 복제도 더 비슷해져요.</p>
             <div class="scripts" id="scripts"></div>
 
             <div class="uploader">
@@ -84,15 +80,13 @@
 
             <div class="meter">
               <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
-              <div class="meter-label"><span id="meterText">녹음 0초</span><span>목표 30초 이상</span></div>
+              <div class="meter-label"><span id="meterText">녹음 0초</span><span>목표 1분 이상</span></div>
             </div>
           </div>
 
           <div class="panel">
-            <h3><span class="step-num">3</span>대화할 때 말투 <span class="muted small" style="font-weight:500">(선택)</span></h3>
-            <label class="field" style="margin-bottom:16px">
-              <textarea id="persona" maxlength="500" placeholder="예: 밝고 장난기 많은 중학생 말투. 반말로 짧게 대답함. 메이킹이랑 코딩 얘기를 좋아함."></textarea>
-            </label>
+            <h3><span class="step-num">3</span>복제 목소리 만들기</h3>
+            <p class="muted small" style="margin:-6px 0 14px">녹음한 목소리와 분석 결과로 복제 목소리를 만들어요. 1분 정도 걸릴 수 있어요.</p>
             <button id="cloneBtn" class="btn primary wide" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3c3 4 7 5 7 10a7 7 0 0 1-14 0c0-5 4-6 7-10z"/></svg>
               목소리 복제하기
@@ -160,58 +154,11 @@
       </div>
     </section>
 
-    <!-- ===================== 3. 실시간 대화 ===================== -->
-    <section id="tab-live" class="tab-page hidden">
-      <div class="page-head">
-        <h2>실시간 대화</h2>
-        <p>말을 걸면 AI가 알아듣고, 복제한 목소리로 대답해요.</p>
-      </div>
-      <div class="grid-2">
-        <div class="panel">
-          <div class="live-stage">
-            <button id="micBtn" class="mic" aria-label="대화 시작">
-              <span class="ring" id="micRing"></span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-            </button>
-            <div class="live-status" id="liveStatus">버튼을 눌러 대화를 시작하세요</div>
-            <div class="live-hint">말이 끝나고 잠깐 조용하면 알아서 보내요. AI가 말하는 중에 말하면 끊고 들어요.<br />이어폰을 끼면 훨씬 잘 돼요.</div>
-          </div>
-          <div class="chat" id="chat"></div>
-          <div class="text-send">
-            <input id="liveText" type="text" placeholder="말 대신 글로 보내기" />
-            <button id="liveSend" class="btn">보내기</button>
-          </div>
-        </div>
-        <div class="panel">
-          <label class="field">
-            <span>대화할 목소리</span>
-            <select id="liveVoice" class="voice-select"></select>
-          </label>
-          <label class="field">
-            <span>이번 대화의 말투·역할</span>
-            <textarea id="livePersona" maxlength="500" placeholder="비워 두면 목소리에 저장된 말투를 써요. 예: 영어 회화 선생님처럼 영어로만 대답해."></textarea>
-          </label>
-          <label class="field">
-            <span>대화 언어</span>
-            <select id="liveLang">
-              <option value="ko">한국어</option>
-              <option value="en">English</option>
-              <option value="auto">자동 감지</option>
-            </select>
-          </label>
-          <button id="liveReset" class="btn sm ghost">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v6h6M20 20v-6h-6"/><path d="M5 15a7 7 0 0 0 12 3M19 9A7 7 0 0 0 7 6"/></svg>
-            대화 기록 지우기
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===================== 4. API ===================== -->
+    <!-- ===================== 3. API ===================== -->
     <section id="tab-api" class="tab-page hidden">
       <div class="page-head">
         <h2>API</h2>
-        <p>다른 앱(디베이토, 키위펀드 등)에서 이 목소리를 불러 쓸 수 있어요.</p>
+        <p>다른 앱에서 이 목소리로 글을 읽게 할 수 있어요.</p>
       </div>
       <div class="grid-2">
         <div class="panel">

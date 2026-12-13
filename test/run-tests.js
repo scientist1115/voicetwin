@@ -4,7 +4,6 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import assert from 'assert/strict';
-import WebSocket from 'ws';
 import { startMock } from './mock-upstream.js';
 
 const MOCK = 4811, APP = 4812, BASE = `http://localhost:${APP}`;
@@ -73,7 +72,6 @@ await t('목소리 등록 (대본 자동 받아쓰기 + Fish 모델 생성)', as
   const fd = new FormData();
   fd.append('name', '한겸');
   fd.append('consent', 'true');
-  fd.append('persona', '밝은 말투');
   fd.append('texts', JSON.stringify(['첫 문장', '']));
   fd.append('analysis', JSON.stringify({ pitchMedianHz: 140, register: '낮은 음역' }));
   fd.append('audio', new Blob([wav], { type: 'audio/wav' }), 'a.wav');
@@ -119,65 +117,15 @@ await t('받아쓰기', async () => {
   const call = log.filter((l) => l.url === '/audio/transcriptions').pop();
   assert.ok(call.body.toString('latin1').includes('filename="speech.webm"'), '확장자 붙여서 보냄');
 });
-await t('chat (텍스트 → 답 + 목소리)', async () => {
-  const j = await (await fetch(BASE + '/v1/chat', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ voice_id: voiceId, text: '안녕?' }) })).json();
-  assert.ok(j.reply_text.startsWith('나는 아주 좋아'));
-  assert.ok(Buffer.from(j.audio_base64, 'base64').toString().startsWith('ID3FAKEMP3:'));
-  const sys = JSON.parse(log.filter((l) => l.url === '/chat/completions').pop().body).messages[0].content;
-  assert.ok(sys.includes('밝은 말투'), '목소리 말투가 프롬프트에 들어감');
+await t('대화 기능은 없어짐 (/v1/chat, /v1/realtime)', async () => {
+  const r = await fetch(BASE + '/v1/chat', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(r.status, 404);
+  const r2 = await fetch(BASE + '/v1/realtime', { headers: { Authorization: 'Bearer ' + key } });
+  assert.equal(r2.status, 404);
 });
-await t('chat (녹음 파일)', async () => {
-  const fd = new FormData();
-  fd.append('voice_id', voiceId);
-  fd.append('speak', 'false');
-  fd.append('audio', new Blob([wav], { type: 'audio/mp4' }), 'blob');
-  const j = await (await fetch(BASE + '/v1/chat', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd })).json();
-  assert.equal(j.user_text, '안녕 오늘 기분 어때?');
-  assert.equal(j.audio_base64, null);
-});
-
-function wsSession(start, after) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://localhost:${APP}/v1/realtime`);
-    const msgs = [];
-    ws.on('open', () => ws.send(JSON.stringify(start)));
-    ws.on('message', (d) => {
-      const m = JSON.parse(d.toString());
-      msgs.push(m);
-      if (m.type === 'ready') after(ws);
-      if (m.type === 'done' || (m.type === 'error' && !start.expectError === false)) { ws.close(); resolve(msgs); }
-    });
-    ws.on('close', () => resolve(msgs));
-    ws.on('error', reject);
-    setTimeout(() => { ws.close(); resolve(msgs); }, 5000);
-  });
-}
-
-await t('실시간: 잘못된 키 거절', async () => {
-  const msgs = await wsSession({ type: 'start', key: 'vt_wrong', voice_id: voiceId }, () => {});
-  assert.equal(msgs[0].type, 'error');
-});
-await t('실시간: 글 → 답 조각 + 문장별 목소리 순서대로', async () => {
-  const msgs = await wsSession({ type: 'start', key, voice_id: voiceId }, (ws) => ws.send(JSON.stringify({ type: 'text', text: '안녕?' })));
-  const types = msgs.map((m) => m.type);
-  assert.ok(types.includes('reply_delta'));
-  const audios = msgs.filter((m) => m.type === 'audio');
-  const texts = audios.map((a) => a.text);
-  assert.deepEqual(audios.map((a) => a.seq), audios.map((_, i) => i));
-  assert.ok(audios.length >= 2, '문장마다 따로 목소리: ' + JSON.stringify(texts));
-  assert.ok(texts.some((x) => x.includes('3.5시간')), '소수점에서 자르지 않음: ' + JSON.stringify(texts));
-  assert.equal(msgs.at(-1).type, 'done');
-});
-await t('실시간: 녹음(바이너리) → 받아쓰기 → 답', async () => {
-  const msgs = await wsSession({ type: 'start', key, voice_id: voiceId, mime: 'audio/mp4' }, (ws) => ws.send(Buffer.alloc(5000, 3)));
-  assert.equal(msgs.find((m) => m.type === 'transcript').text, '안녕 오늘 기분 어때?');
-  assert.ok(msgs.some((m) => m.type === 'audio'));
-  const call = log.filter((l) => l.url === '/audio/transcriptions').pop();
-  assert.ok(call.body.toString('latin1').includes('filename="speech.m4a"'));
-});
-await t('실시간: 비밀번호(웹 화면)로도 접속', async () => {
-  const msgs = await wsSession({ type: 'start', password: 'pw123', voice_id: voiceId }, (ws) => ws.send(JSON.stringify({ type: 'text', text: 'hi' })));
-  assert.ok(msgs.some((m) => m.type === 'done'));
+await t('목소리 이름 바꾸기', async () => {
+  const r = await fetch(BASE + '/v1/voices/' + voiceId, { method: 'PATCH', headers: { ...admin, 'Content-Type': 'application/json' }, body: '{"name":"한겸2"}' });
+  assert.equal((await r.json()).name, '한겸2');
 });
 await t('웹 화면 파일 제공', async () => {
   for (const f of ['/', '/app.js', '/analysis.js', '/style.css']) assert.equal((await fetch(BASE + f)).status, 200, f);
