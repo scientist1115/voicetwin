@@ -48,6 +48,8 @@ export function updateVoice(id, patch) {
 export function removeVoice(id) {
   const before = db.voices.length;
   db.voices = db.voices.filter((v) => v.id !== id);
+  // 지워진 목소리는 제한된 키의 허용 목록에서도 빼기 (제한 자체는 그대로 유지)
+  for (const k of db.keys) if (Array.isArray(k.voiceIds)) k.voiceIds = k.voiceIds.filter((x) => x !== id);
   save();
   return db.voices.length !== before;
 }
@@ -57,7 +59,8 @@ export function publicVoice(v) {
 }
 
 // ---------- API 키 ----------
-export function createKey(name) {
+// voiceIds 가 배열이면 그 목소리만, 없으면(null) 모든 목소리를 쓸 수 있는 키
+export function createKey(name, voiceIds = null) {
   const key = 'vt_' + crypto.randomBytes(24).toString('base64url');
   const rec = {
     id: newId('key'),
@@ -67,6 +70,8 @@ export function createKey(name) {
     createdAt: new Date().toISOString(),
     lastUsedAt: null,
     uses: 0,
+    allVoices: !Array.isArray(voiceIds),
+    voiceIds: Array.isArray(voiceIds) ? voiceIds : [],
   };
   db.keys.unshift(rec);
   save();

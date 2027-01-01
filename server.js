@@ -76,7 +76,7 @@ function whoIs({ password, bearer }) {
   if (!APP_PASSWORD) return { role: 'admin' }; // 비밀번호 미설정 = 개발 모드
   if (password && safeEqual(password, APP_PASSWORD)) return { role: 'admin' };
   const rec = store.checkKey(bearer);
-  if (rec) return { role: 'key', keyId: rec.id };
+  if (rec) return { role: 'key', keyId: rec.id, allVoices: rec.allVoices !== false, voiceIds: rec.voiceIds || [] };
   return null;
 }
 function reqAuth(req) {
@@ -95,6 +95,9 @@ const requireAdmin = (req, _res, next) => {
   if (req.auth?.role !== 'admin') return next(new ApiError(401, '앱 비밀번호가 필요해요'));
   next();
 };
+
+// 이 요청자가 그 목소리를 쓸 수 있나? (웹 화면=전부, API 키=키에 정해 둔 목소리만)
+const canUseVoice = (auth, id) => auth?.role === 'admin' || auth?.allVoices || auth?.voiceIds?.includes(id);
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -198,7 +201,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024, files: 8 },
+  limits: { fileSize: 25 * 1024 * 1024, files: 24 },
 });
 
 app.get('/api/health', (_req, res) => {
@@ -219,7 +222,16 @@ app.post('/api/login', (req, res) => {
 
 // ----- API 키 관리 (웹 화면 전용) -----
 app.get('/api/keys', requireAdmin, (_req, res) => res.json({ keys: store.listKeys() }));
-app.post('/api/keys', requireAdmin, (req, res) => res.json(store.createKey(String(req.body?.name || '').slice(0, 40))));
+app.post('/api/keys', requireAdmin, (req, res, next) => {
+  // voice_ids 가 배열이면 그 목소리만 쓰는 키, 없으면 모든 목소리용 키
+  let ids = null;
+  if (Array.isArray(req.body?.voice_ids)) {
+    ids = [...new Set(req.body.voice_ids.map(String))];
+    if (!ids.length) return next(new ApiError(400, '쓸 수 있는 목소리를 하나 이상 골라 주세요'));
+    if (ids.some((id) => !store.getVoice(id))) return next(new ApiError(400, '없는 목소리가 섞여 있어요'));
+  }
+  res.json(store.createKey(String(req.body?.name || '').slice(0, 40), ids));
+});
 app.delete('/api/keys/:id', requireAdmin, (req, res) => res.json({ ok: store.removeKey(req.params.id) }));
 
 // ----- 음성 → 텍스트 -----
@@ -235,7 +247,9 @@ app.post(
 );
 
 // ----- 목소리 목록/등록/수정/삭제 -----
-app.get('/v1/voices', requireAny, (_req, res) => res.json({ voices: store.listVoices() }));
+app.get('/v1/voices', requireAny, (req, res) =>
+  res.json({ voices: store.listVoices().filter((v) => canUseVoice(req.auth, v.id)) })
+);
 
 app.get(
   '/v1/voices/:id',
@@ -243,6 +257,7 @@ app.get(
   wrap(async (req, res) => {
     const v = store.getVoice(req.params.id);
     if (!v) throw new ApiError(404, '그런 목소리가 없어요');
+    if (!canUseVoice(req.auth, v.id)) throw new ApiError(403, '이 키로는 쓸 수 없는 목소리예요');
     if (v.state !== 'trained' && FISH_API_KEY) {
       try {
         const m = await fishGetModel(v.fishModelId);
@@ -258,7 +273,7 @@ app.get(
 app.post(
   '/v1/voices',
   requireAdmin,
-  upload.array('audio', 8),
+  upload.array('audio', 24),
   wrap(async (req, res) => {
     const name = String(req.body.name || '').trim().slice(0, 40);
     if (!name) throw new ApiError(400, '목소리 이름을 적어 주세요');
@@ -334,9 +349,14 @@ app.post(
   '/v1/tts',
   requireAny,
   wrap(async (req, res) => {
-    const { voice_id, text, format = 'mp3', speed = 1 } = req.body || {};
+    const { text, format = 'mp3', speed = 1 } = req.body || {};
+    let voice_id = req.body?.voice_id;
+    // 목소리가 딱 하나로 정해진 키는 voice_id 를 안 보내도 그 목소리로 읽어 줌
+    if (!voice_id && req.auth.role === 'key' && !req.auth.allVoices && req.auth.voiceIds.length === 1) voice_id = req.auth.voiceIds[0];
+    if (!voice_id) throw new ApiError(400, 'voice_id 를 보내 주세요 (GET /v1/voices 에서 확인할 수 있어요)');
     const v = store.getVoice(voice_id);
     if (!v) throw new ApiError(404, 'voice_id 에 해당하는 목소리가 없어요');
+    if (!canUseVoice(req.auth, v.id)) throw new ApiError(403, '이 키로는 쓸 수 없는 목소리예요');
     const t = String(text || '').trim();
     if (!t) throw new ApiError(400, 'text 를 보내 주세요');
     if (t.length > 3000) throw new ApiError(400, 'text 는 3000자까지만 돼요');
