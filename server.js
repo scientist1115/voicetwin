@@ -21,6 +21,10 @@ const GROQ_BASE = (process.env.GROQ_BASE || 'https://api.groq.com/openai/v1').re
 const TTS_MODEL = process.env.FISH_TTS_MODEL || 's3-pro-free'; // 무료(테스트용). 실서비스는 s3-pro
 const STT_MODEL = process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo';
 const TTS_CONCURRENCY = Number(process.env.TTS_CONCURRENCY || 3); // Fish 종량제는 동시 5개까지
+// 바깥 서비스가 답을 안 해도 서버가 끝없이 기다리지 않도록 시간 제한 (밀리초)
+const FISH_TIMEOUT_MS = Number(process.env.FISH_TIMEOUT_MS || 45000); // 말하기(TTS)
+const FISH_UPLOAD_TIMEOUT_MS = Number(process.env.FISH_UPLOAD_TIMEOUT_MS || 180000); // 목소리 만들기(파일 업로드)
+const GROQ_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS || 30000);
 
 // ---------------- 공통 도구 ----------------
 class ApiError extends Error {
@@ -39,6 +43,22 @@ function upstreamError(service, status, bodyText) {
   else if (status === 404) msg = `${service}에서 찾을 수 없어요 (목소리 모델이 지워졌을 수 있어요)`;
   return new ApiError(status >= 500 ? 502 : status === 429 ? 429 : 400, msg, String(bodyText || '').slice(0, 500));
 }
+
+// fetch 에 시간 제한을 붙임. 응답이 시작되면(헤더 도착) 타이머는 끝나고, 본문 스트리밍은 방해하지 않음
+async function fetchT(url, opts, ms, label, hint = '') {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ac.signal });
+  } catch (e) {
+    if (ac.signal.aborted)
+      throw new ApiError(504, `${label}가 ${Math.round(ms / 1000)}초 안에 응답하지 않았어요. ${hint}`.trim());
+    throw new ApiError(502, `${label}에 연결하지 못했어요 (${e.cause?.code || e.message})`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const FISH_HINT = '무료 모델(s3-pro-free) 대기열이 막혔거나, 키·크레딧에 문제가 있을 수 있어요. 잠시 뒤 다시 해 보거나 Railway Variables 에서 FISH_TTS_MODEL=s3-pro 로 바꿔 보세요. 웹 화면 API 탭의 "연결 점검"으로 원인을 볼 수 있어요.';
 
 function need(key, name) {
   if (!key) throw new ApiError(500, `서버에 ${name} 가 설정되지 않았어요 (Railway Variables 확인)`);
@@ -117,34 +137,34 @@ async function fishCreateModel({ title, files, texts }) {
   if (texts && texts.length === files.length && texts.every((t) => t && t.trim())) {
     for (const t of texts) fd.append('texts', t.trim());
   }
-  const r = await fetch(`${FISH_BASE}/model`, {
+  const r = await fetchT(`${FISH_BASE}/model`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${FISH_API_KEY}` },
     body: fd,
-  });
+  }, FISH_UPLOAD_TIMEOUT_MS, 'Fish Audio(목소리 만들기)', '녹음 파일이 너무 크거나 Fish Audio가 바쁠 수 있어요. 잠시 뒤 다시 해 보세요.');
   if (!r.ok) throw upstreamError('Fish Audio', r.status, await r.text());
   return r.json();
 }
 
 async function fishGetModel(id) {
-  const r = await fetch(`${FISH_BASE}/model/${encodeURIComponent(id)}`, {
+  const r = await fetchT(`${FISH_BASE}/model/${encodeURIComponent(id)}`, {
     headers: { Authorization: `Bearer ${FISH_API_KEY}` },
-  });
+  }, 20000, 'Fish Audio');
   if (!r.ok) throw upstreamError('Fish Audio', r.status, await r.text());
   return r.json();
 }
 
 async function fishDeleteModel(id) {
-  const r = await fetch(`${FISH_BASE}/model/${encodeURIComponent(id)}`, {
+  const r = await fetchT(`${FISH_BASE}/model/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${FISH_API_KEY}` },
-  });
+  }, 20000, 'Fish Audio');
   return r.ok;
 }
 
 async function fishTTS(voice, text, { format = 'mp3', speed = 1 } = {}) {
   need(FISH_API_KEY, 'FISH_API_KEY');
-  const r = await fetch(`${FISH_BASE}/v1/tts`, {
+  const r = await fetchT(`${FISH_BASE}/v1/tts`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${FISH_API_KEY}`,
@@ -160,7 +180,7 @@ async function fishTTS(voice, text, { format = 'mp3', speed = 1 } = {}) {
       latency: 'balanced',
       prosody: { speed: Math.min(2, Math.max(0.5, Number(speed) || 1)), volume: 0 },
     }),
-  });
+  }, FISH_TIMEOUT_MS, 'Fish Audio', FISH_HINT);
   if (!r.ok) throw upstreamError('Fish Audio', r.status, await r.text());
   return r;
 }
@@ -175,11 +195,11 @@ async function groqTranscribe(buffer, filename, mimetype, language = 'ko') {
   fd.append('response_format', 'verbose_json');
   fd.append('temperature', '0');
   if (language && language !== 'auto') fd.append('language', language);
-  const r = await fetch(`${GROQ_BASE}/audio/transcriptions`, {
+  const r = await fetchT(`${GROQ_BASE}/audio/transcriptions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
     body: fd,
-  });
+  }, GROQ_TIMEOUT_MS, 'Groq 음성인식');
   if (!r.ok) throw upstreamError('Groq 음성인식', r.status, await r.text());
   const j = await r.json();
   return { text: (j.text || '').trim(), duration: j.duration ?? null, language: j.language ?? language };
@@ -221,6 +241,49 @@ app.post('/api/login', (req, res) => {
 });
 
 // ----- API 키 관리 (웹 화면 전용) -----
+// 연결 점검: 키가 맞는지, 실제로 말하기가 몇 초 걸리는지 (멈춤의 원인 찾기용)
+app.get(
+  '/api/diag',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const out = { ttsModel: TTS_MODEL, timeoutSec: Math.round(FISH_TIMEOUT_MS / 1000), fish: null, tts: null, groq: null };
+    const step = async (fn) => {
+      const t0 = Date.now();
+      try {
+        return { ...(await fn()), ms: Date.now() - t0 };
+      } catch (e) {
+        return { ok: false, message: e.message, ms: Date.now() - t0 };
+      }
+    };
+    if (!FISH_API_KEY) out.fish = { ok: false, message: 'FISH_API_KEY 가 설정되지 않았어요' };
+    else
+      out.fish = await step(async () => {
+        const r = await fetchT(`${FISH_BASE}/model?page_size=1&self=true`, { headers: { Authorization: `Bearer ${FISH_API_KEY}` } }, 10000, 'Fish Audio');
+        if (r.status === 401 || r.status === 403) return { ok: false, message: 'Fish Audio 키가 틀렸거나 만료됐어요 (새로 만들어서 Railway Variables 의 FISH_API_KEY 를 바꿔 주세요)' };
+        if (r.status === 402) return { ok: false, message: 'Fish Audio 크레딧이 부족해요' };
+        return r.ok ? { ok: true, message: '키가 정상이에요' } : { ok: false, message: `Fish Audio 응답 ${r.status}` };
+      });
+    // 실제로 아주 짧게 읽혀 보기 (등록된 목소리가 있을 때)
+    const tv = store.listVoices().find((x) => x.state === 'trained');
+    const v = tv && store.getVoice(tv.id);
+    if (!v) out.tts = { ok: null, message: '등록된 목소리가 없어서 말하기 시험은 건너뛰었어요' };
+    else if (!out.fish.ok) out.tts = { ok: null, message: '키 확인이 먼저 통과해야 해요' };
+    else
+      out.tts = await step(async () => {
+        const r = await fishTTS(v, '안녕', { format: 'mp3', speed: 1 });
+        const bytes = (await r.arrayBuffer()).byteLength;
+        return { ok: bytes > 0, message: `"${v.name}" 목소리로 짧게 읽기에 성공했어요 (${TTS_MODEL})` };
+      });
+    if (!GROQ_API_KEY) out.groq = { ok: false, message: 'GROQ_API_KEY 가 설정되지 않았어요' };
+    else
+      out.groq = await step(async () => {
+        const r = await fetchT(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${GROQ_API_KEY}` } }, 10000, 'Groq');
+        return r.ok ? { ok: true, message: '키가 정상이에요' } : { ok: false, message: r.status === 401 ? 'Groq 키가 틀렸어요' : `Groq 응답 ${r.status}` };
+      });
+    res.json(out);
+  })
+);
+
 app.get('/api/keys', requireAdmin, (_req, res) => res.json({ keys: store.listKeys() }));
 app.post('/api/keys', requireAdmin, (req, res, next) => {
   // voice_ids 가 배열이면 그 목소리만 쓰는 키, 없으면 모든 목소리용 키
