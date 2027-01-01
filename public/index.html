@@ -65,7 +65,7 @@
 
           <div class="panel">
             <h3><span class="step-num">2</span>문장 읽고 녹음하기</h3>
-            <p class="muted small" style="margin:-6px 0 12px">조용한 곳에서, 평소 말투로, 입과 마이크 사이를 한 뼘 정도 두고 읽어 주세요. 8문장을 다 읽으면 1분쯤 돼요. 많이 읽을수록 분석도 정확해지고 복제도 더 비슷해져요.</p>
+            <p class="muted small" style="margin:-6px 0 12px">조용한 곳에서, 평소 말투로, 입과 마이크 사이를 한 뼘 정도 두고 읽어 주세요. 기본 8문장만 읽어도 되고(약 1분), 추가 문장까지 읽으면 2~3분쯤 돼요. 많이 읽을수록 분석도 정확해지고 복제도 더 비슷해져요.</p>
             <div class="scripts" id="scripts"></div>
 
             <div class="uploader">
@@ -80,7 +80,7 @@
 
             <div class="meter">
               <div class="meter-bar"><div class="meter-fill" id="meterFill"></div></div>
-              <div class="meter-label"><span id="meterText">녹음 0초</span><span>목표 1분 이상</span></div>
+              <div class="meter-label"><span id="meterText">녹음 0초</span><span>목표 1분 이상 · 2~3분이면 더 좋아요</span></div>
             </div>
           </div>
 
@@ -163,6 +163,11 @@
       <div class="grid-2">
         <div class="panel">
           <h3>사용 방법</h3>
+          <div class="voice-pick">
+            <label class="small" for="apiVoice"><b>예제에 쓸 목소리</b></label>
+            <select id="apiVoice"></select>
+            <div id="apiVoiceId" class="small"></div>
+          </div>
           <div id="apiDocs"></div>
         </div>
         <div class="panel">
@@ -171,6 +176,9 @@
             <input id="keyName" type="text" maxlength="40" placeholder="키 이름 (예: 디베이토)" style="flex:1" />
             <button id="keyCreate" class="btn soft">키 만들기</button>
           </div>
+          <p class="small" style="margin:12px 0 6px"><b>이 키로 쓸 수 있는 목소리</b></p>
+          <div id="keyVoices" class="chips-sel"></div>
+          <p class="muted small" style="margin:6px 0 0">하나만 고르면, 그 키는 <span class="inline-code">voice_id</span> 없이 보내도 그 목소리로 읽어요.</p>
           <div id="newKey" class="hidden"></div>
           <div id="keyList" style="margin-top:12px"></div>
           <p class="muted small" style="margin-top:12px">키는 비밀번호처럼 다뤄 주세요. 다른 앱의 서버(백엔드)에만 넣고, 웹페이지 코드에 그대로 넣지 마세요.</p>

@@ -94,23 +94,40 @@ async function init() {
 }
 
 // ================= 1. 목소리 등록 =================
+// 처음 8문장(기본)만 읽어도 되고, 뒤의 추가 문장을 더 읽을수록 더 비슷해져요.
+// t = 어떤 말투인지 작은 표시, 각 문장은 소리(모음·받침), 높낮이, 속도가 골고루 섞이게 골랐어요.
 const SCRIPTS = [
-  (n) => `저는 ${n || '○○○'}입니다. 이 녹음은 제 목소리이고, 인공지능으로 제 목소리를 복제하는 것에 동의합니다.`,
-  () => '오늘 아침에는 하늘이 맑아서, 창문을 활짝 열고 따뜻한 차를 한 잔 마셨어요.',
-  () => '혹시 내일 시간 괜찮으면, 학교 끝나고 같이 도서관 가서 과제 할래?',
-  () => '와, 진짜 대박이다! 이걸 우리가 직접 만들었다니 믿기지가 않아.',
-  () => '숫자는 하나, 둘, 셋, 넷, 다섯. 영어로는 one, two, three, four, five라고 말해요.',
-  () => '그때는 정말 미안했어. 내가 너무 서둘렀던 것 같아. 다음엔 더 조심할게.',
-  () => '여러분, 안녕하세요! 오늘 발표할 주제는 바로 인공지능 목소리 복제 기술입니다.',
-  () => '음, 글쎄… 잘 모르겠는데? 한번 생각해 보고 내일 다시 얘기해 줄게.',
+  { t: '동의', s: (n) => `저는 ${n || '○○○'}입니다. 이 녹음은 제 목소리이고, 인공지능으로 제 목소리를 복제하는 것에 동의합니다.` },
+  { t: '차분하게', s: () => '오늘 아침에는 하늘이 맑아서, 창문을 활짝 열고 따뜻한 차를 한 잔 마셨어요.' },
+  { t: '질문', s: () => '혹시 내일 시간 괜찮으면, 학교 끝나고 같이 도서관 가서 과제 할래?' },
+  { t: '신나게', s: () => '와, 진짜 대박이다! 이걸 우리가 직접 만들었다니 믿기지가 않아.' },
+  { t: '숫자·영어', s: () => '숫자는 하나, 둘, 셋, 넷, 다섯. 영어로는 one, two, three, four, five라고 말해요.' },
+  { t: '미안한 마음', s: () => '그때는 정말 미안했어. 내가 너무 서둘렀던 것 같아. 다음엔 더 조심할게.' },
+  { t: '발표', s: () => '여러분, 안녕하세요! 오늘 발표할 주제는 바로 인공지능 목소리 복제 기술입니다.' },
+  { t: '망설임', s: () => '음, 글쎄… 잘 모르겠는데? 한번 생각해 보고 내일 다시 얘기해 줄게.' },
+  // ---- 여기부터 추가 문장 (선택) ----
+  { t: '친구에게', s: () => '야, 너 어제 그 영상 봤어? 나 진짜 배꼽 빠지는 줄 알았잖아, 다시 봐도 웃겨.' },
+  { t: '설명하듯', s: () => '먼저 물을 끓이고, 면을 넣은 다음에, 삼 분 정도 기다렸다가 불을 끄면 돼요.' },
+  { t: '긴 문장', s: () => '어릴 때 할머니 댁 마당에서 여름 내내 수박을 먹으며 별을 세던 기억이 아직도 또렷하게 남아 있어요.' },
+  { t: '놀람', s: () => '어, 잠깐만! 이게 왜 여기 있지? 분명히 아까는 없었는데, 누가 갖다 놓은 거야?' },
+  { t: '부드럽게', s: () => '괜찮아, 천천히 해도 돼. 급할 것 없으니까 편하게 숨 한 번 쉬고 다시 시작해 보자.' },
+  { t: '안내 방송', s: () => '안내 말씀드립니다. 잠시 후 세 시부터 강당에서 행사가 시작되오니 자리에 앉아 주시기 바랍니다.' },
+  { t: '숫자·날짜', s: () => '오늘은 이천이십칠 년 일월 일일이고, 전화번호는 공일공에 일이삼사, 오육칠팔이에요.' },
+  { t: '영어 문장', s: () => 'Nice to meet you. My favorite subject is science, and I love building things with my friends.' },
+  { t: '단호하게', s: () => '아니, 그건 안 돼. 약속은 약속이니까 끝까지 지켜야 해. 이번만큼은 양보 못 해.' },
+  { t: '속삭이듯', s: () => '쉿, 조용히 해. 동생이 이제 막 잠들었거든. 우리 저쪽 방에 가서 이야기하자.' },
+  { t: '감사', s: () => '도와주셔서 정말 감사합니다. 덕분에 큰 힘이 됐고, 잊지 않고 꼭 보답하겠습니다.' },
+  { t: '받침 많은 말', s: () => '깊은 숲속 옹달샘에서 맑은 물을 떠 마시고, 앞산 뒷산 꽃밭을 끝없이 걸었어요.' },
 ];
+const BASIC_COUNT = 8;
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
 const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 function renderScripts() {
   const name = $('#voiceName').value.trim();
-  $('#scripts').innerHTML = SCRIPTS.map((fn, i) => {
+  $('#scripts').innerHTML = SCRIPTS.map((item, i) => {
+    const fn = item.s;
     const key = 's' + i;
     const take = S.takes.find((t) => t.key === key);
     const rec = S.recording?.key === key;
@@ -119,9 +136,12 @@ function renderScripts() {
       : take
         ? `<div class="meta">${take.duration.toFixed(1)}초 녹음됨${take.transcript ? ' · 들린 말: “' + esc(take.transcript) + '”' : take.transcribing ? ' · 받아쓰는 중…' : ''}</div>`
         : '';
-    return `<div class="script ${take ? 'done' : ''} ${rec ? 'recording' : ''}">
+    const head = i === BASIC_COUNT
+      ? `<div class="script-group"><b>추가 문장 ${SCRIPTS.length - BASIC_COUNT}개 (선택)</b><span>더 읽을수록 더 비슷해지고 분석도 정확해져요. 지치면 몇 개만 골라 읽어도 돼요.</span></div>`
+      : i === 0 ? `<div class="script-group"><b>기본 ${BASIC_COUNT}문장</b><span>이것만 읽어도 복제할 수 있어요 (약 1분).</span></div>` : '';
+    return head + `<div class="script ${take ? 'done' : ''} ${rec ? 'recording' : ''}">
       <span class="idx">${i + 1}</span>
-      <div><div class="say">${esc(fn(name))}</div>${meta}</div>
+      <div><div class="say"><span class="tag">${esc(item.t)}</span>${esc(fn(name))}</div>${meta}</div>
       <div class="actions">
         ${take && !rec ? `<button class="icon-btn" data-play="${key}" title="들어보기">${ICON_PLAY}</button><button class="icon-btn" data-del="${key}" title="지우기">${ICON_X}</button>` : ''}
         <button class="rec-btn ${rec ? 'on' : ''}" data-rec="${key}" title="${rec ? '녹음 끝내기' : '녹음하기'}"><span class="core"></span></button>
@@ -571,11 +591,40 @@ $('#ttsBtn').addEventListener('click', async () => {
 });
 
 // ================= 3. API =================
+const keyScope = { all: true, ids: new Set() };
+function renderKeyVoices() {
+  const ids = S.voices.map((v) => v.id);
+  keyScope.ids = new Set([...keyScope.ids].filter((id) => ids.includes(id)));
+  if (!keyScope.ids.size) keyScope.all = true;
+  $('#keyVoices').innerHTML =
+    `<button type="button" data-all="1" class="${keyScope.all ? 'on' : ''}">모든 목소리</button>` +
+    S.voices.map((v) => `<button type="button" data-vid="${v.id}" class="${!keyScope.all && keyScope.ids.has(v.id) ? 'on' : ''}">${esc(v.name)}</button>`).join('');
+}
+$('#keyVoices').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.all) { keyScope.all = true; keyScope.ids.clear(); }
+  else {
+    keyScope.all = false;
+    keyScope.ids.has(b.dataset.vid) ? keyScope.ids.delete(b.dataset.vid) : keyScope.ids.add(b.dataset.vid);
+    if (!keyScope.ids.size) keyScope.all = true;
+  }
+  renderKeyVoices();
+});
+
 async function loadKeys() {
   try {
+    renderKeyVoices();
     const { keys } = await (await api('/api/keys')).json();
+    const scope = (k) => {
+      if (k.allVoices !== false) return '모든 목소리';
+      const names = (k.voiceIds || []).map((id) => S.voices.find((v) => v.id === id)?.name).filter(Boolean);
+      if (!names.length) return '쓸 수 있는 목소리 없음';
+      return names.join(', ') + (names.length === 1 ? ' 전용' : '');
+    };
     $('#keyList').innerHTML = keys.length
-      ? keys.map((k) => `<div class="key-row"><div><b>${esc(k.name)}</b><div class="muted small"><code>${esc(k.prefix)}…</code> · ${new Date(k.createdAt).toLocaleDateString('ko-KR')} 생성 · ${k.uses || 0}회 사용</div></div>
+      ? keys.map((k) => `<div class="key-row"><div><b>${esc(k.name)}</b><div class="muted small"><code>${esc(k.prefix)}…</code> · ${new Date(k.createdAt).toLocaleDateString('ko-KR')} 생성 · ${k.uses || 0}회 사용</div>
+          <div class="small">🎙 ${esc(scope(k))}</div></div>
           <button class="btn sm ghost danger" data-key-del="${k.id}">삭제</button></div>`).join('')
       : '<div class="empty">아직 만든 키가 없어요</div>';
   } catch (err) {
@@ -584,8 +633,9 @@ async function loadKeys() {
 }
 $('#keyCreate').addEventListener('click', async () => {
   try {
-    const k = await (await api('/api/keys', { method: 'POST', json: { name: $('#keyName').value.trim() } })).json();
+    const k = await (await api('/api/keys', { method: 'POST', json: { name: $('#keyName').value.trim(), voice_ids: keyScope.all ? null : [...keyScope.ids] } })).json();
     $('#keyName').value = '';
+    keyScope.all = true; keyScope.ids.clear(); renderKeyVoices();
     $('#newKey').className = 'keybox';
     $('#newKey').innerHTML = `<div style="width:100%" class="small"><b>새 키예요. 지금 한 번만 보여요!</b> 복사해서 안전한 곳에 넣어 두세요.</div>
       <code>${esc(k.key)}</code><button class="btn sm" id="copyKey">복사</button>`;
@@ -602,15 +652,27 @@ $('#keyList').addEventListener('click', async (e) => {
   loadKeys();
 });
 
+$('#apiVoice').addEventListener('change', () => renderDocs());
+
 function renderDocs() {
   const base = location.origin;
-  const vid = S.voices[0]?.id || 'voice_xxxxxxxx';
+  const sel = $('#apiVoice');
+  const prev = sel.value;
+  sel.innerHTML = S.voices.length
+    ? S.voices.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('')
+    : '<option value="">(먼저 목소리를 등록해 주세요)</option>';
+  if (S.voices.some((v) => v.id === prev)) sel.value = prev;
+  const vid = sel.value || 'voice_xxxxxxxx';
+  $('#apiVoiceId').innerHTML = sel.value
+    ? `이 목소리의 <span class="inline-code">voice_id</span>: <code>${esc(vid)}</code> <button class="btn sm ghost" id="copyVid" type="button">복사</button>`
+    : '';
+  if (sel.value) $('#copyVid').onclick = () => copy(vid);
   const code = (s) => `<pre><button class="copy">복사</button><code>${esc(s.trim())}</code></pre>`;
   const ep = (m, path, desc, body) => `<div class="endpoint"><h4><span class="method ${m === 'WS' ? 'ws' : ''}">${m}</span><code>${path}</code></h4><p>${desc}</p>${body}</div>`;
   $('#apiDocs').innerHTML = [
     `<p class="small" style="margin:0 0 6px">모든 요청에 <span class="inline-code">Authorization: Bearer vt_...</span> 헤더를 넣어요. 주소: <span class="inline-code">${esc(base)}</span></p>`,
-    ep('GET', '/v1/voices', '등록된 목소리 목록 (id, 이름, 분석 결과)', code(`curl ${base}/v1/voices \\\n  -H "Authorization: Bearer $VOICETWIN_KEY"`)),
-    ep('POST', '/v1/tts', '텍스트 → 복제 목소리 mp3. <span class="inline-code">speed</span> 0.5~2, <span class="inline-code">format</span> mp3·wav·opus', code(`
+    ep('GET', '/v1/voices', '등록된 목소리 목록. 여기서 <span class="inline-code">voice_id</span>를 확인해요. (키에 목소리를 제한했다면 그 목소리만 보여요)', code(`curl ${base}/v1/voices \\\n  -H "Authorization: Bearer $VOICETWIN_KEY"`)),
+    ep('POST', '/v1/tts', '텍스트 → 복제 목소리 mp3. <span class="inline-code">voice_id</span>로 <b>어떤 목소리로 읽을지</b> 정해요. <span class="inline-code">speed</span> 0.5~2, <span class="inline-code">format</span> mp3·wav·opus', code(`
 curl ${base}/v1/tts \\
   -H "Authorization: Bearer $VOICETWIN_KEY" \\
   -H "Content-Type: application/json" \\

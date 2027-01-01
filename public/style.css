@@ -302,3 +302,15 @@ table.takes tr:last-child td { border-bottom: 0; }
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
 .detail-grid div { display: flex; justify-content: space-between; gap: 8px; }
 .voice-list { gap: 0; }
+
+/* 녹음 문장 묶음 표시 */
+.script-group { display: flex; flex-direction: column; gap: 2px; margin: 14px 0 6px; padding: 0 4px; font-size: 13px; }
+.script-group:first-child { margin-top: 0; }
+.script-group b { color: var(--forest); }
+.script-group span { color: var(--warmgray); font-size: 12px; }
+.script .tag { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--mint); color: var(--forest); font-size: 11px; font-weight: 600; vertical-align: 1px; }
+
+/* API 탭: 예제 목소리 고르기 */
+.voice-pick { display: grid; gap: 6px; margin-bottom: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--greenwhite); }
+.voice-pick select { width: 100%; }
+.voice-pick code { word-break: break-all; font-size: 12.5px; }
