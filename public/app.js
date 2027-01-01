@@ -84,6 +84,7 @@ async function init() {
   if (!h.passwordRequired) warn.push('APP_PASSWORD 가 설정되지 않아서 누구나 들어올 수 있어요. 배포했다면 Railway Variables 에 꼭 넣어 주세요.');
   if (!h.fish) warn.push('FISH_API_KEY 가 없어서 목소리 복제·말하기가 안 돼요.');
   if (!h.groq) warn.push('GROQ_API_KEY 가 없어서 받아쓰기와 말 속도 분석이 안 돼요.');
+  if (/-free$/.test(h.ttsModel || '')) { $('#ttsSpeed').disabled = true; $('#ttsSpeed').value = 1; $('#ttsSpeedVal').textContent = '1× (무료 모델은 속도 조절 안 돼요)'; }
   if (warn.length) { $('#banner').innerHTML = warn.map(esc).join('<br>'); $('#banner').classList.remove('hidden'); }
 
   if (h.passwordRequired) {
@@ -655,15 +656,20 @@ $('#keyList').addEventListener('click', async (e) => {
 $('#diagBtn').addEventListener('click', async () => {
   const btn = $('#diagBtn');
   busy(btn, true);
-  $('#diagOut').textContent = '확인하는 중… (최대 1분쯤 걸려요)';
+  $('#diagOut').textContent = '확인하는 중… (최대 40초쯤 걸려요)';
   try {
     const d = await (await api('/api/diag')).json();
     const row = (name, r) => {
       const icon = r.ok === true ? '✅' : r.ok === false ? '❌' : '➖';
       return `<div style="margin:4px 0">${icon} <b>${name}</b> · ${esc(r.message)}${r.ms != null ? ` <span class="muted">(${(r.ms / 1000).toFixed(1)}초)</span>` : ''}</div>`;
     };
-    $('#diagOut').innerHTML = row('Fish Audio 키', d.fish) + row('말하기 시험', d.tts) + row('Groq 키', d.groq) +
-      `<div class="muted" style="margin-top:6px">모델: ${esc(d.ttsModel)} · 말하기 제한시간 ${d.timeoutSec}초</div>`;
+    const tts = d.tts.map((r) => row(`말하기 시험 · ${esc(r.model || d.ttsModel)}${r.current ? ' (지금 쓰는 모델)' : ''}`, r)).join('');
+    const okAlt = d.tts.find((r) => r.ok && !r.current);
+    const advice = okAlt && d.tts.find((r) => r.current && r.ok === false)
+      ? `<div class="banner-ok" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--ok-bg)">👉 <b>${esc(okAlt.model)}</b> 는 되네요. Railway → Variables 에서 <span class="inline-code">FISH_TTS_MODEL</span> 을 <span class="inline-code">${esc(okAlt.model)}</span> 로 바꿔 보세요.${okAlt.model === 's3-pro' ? ' (유료 모델이라 크레딧이 조금 들어요)' : ''}</div>`
+      : '';
+    $('#diagOut').innerHTML = row('Fish Audio 키', d.fish) + tts + row('Groq 키', d.groq) + advice +
+      `<div class="muted" style="margin-top:6px">현재 모델: ${esc(d.ttsModel)} · 말하기 제한시간 ${d.timeoutSec}초</div>`;
   } catch (err) {
     $('#diagOut').textContent = err.message;
   } finally {
