@@ -162,25 +162,29 @@ async function fishDeleteModel(id) {
   return r.ok;
 }
 
-async function fishTTS(voice, text, { format = 'mp3', speed = 1 } = {}) {
+// 무료 모델(-free)은 속도·볼륨을 기본값(1.0, 0)으로만 쓸 수 있고, 다른 값을 보내면 400 오류가 나서 아예 안 보냄
+const isFreeModel = (m) => /-free$/.test(m);
+
+async function fishTTS(voice, text, { format = 'mp3', speed = 1, model = TTS_MODEL, timeoutMs = FISH_TIMEOUT_MS } = {}) {
   need(FISH_API_KEY, 'FISH_API_KEY');
+  const body = {
+    text,
+    reference_id: voice.fishModelId,
+    format,
+    mp3_bitrate: 128,
+    normalize: true,
+    latency: 'balanced',
+  };
+  if (!isFreeModel(model)) body.prosody = { speed: Math.min(2, Math.max(0.5, Number(speed) || 1)), volume: 0 };
   const r = await fetchT(`${FISH_BASE}/v1/tts`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${FISH_API_KEY}`,
       'Content-Type': 'application/json',
-      model: TTS_MODEL,
+      model,
     },
-    body: JSON.stringify({
-      text,
-      reference_id: voice.fishModelId,
-      format,
-      mp3_bitrate: 128,
-      normalize: true,
-      latency: 'balanced',
-      prosody: { speed: Math.min(2, Math.max(0.5, Number(speed) || 1)), volume: 0 },
-    }),
-  }, FISH_TIMEOUT_MS, 'Fish Audio', FISH_HINT);
+    body: JSON.stringify(body),
+  }, timeoutMs, 'Fish Audio', FISH_HINT);
   if (!r.ok) throw upstreamError('Fish Audio', r.status, await r.text());
   return r;
 }
@@ -246,7 +250,7 @@ app.get(
   '/api/diag',
   requireAdmin,
   wrap(async (req, res) => {
-    const out = { ttsModel: TTS_MODEL, timeoutSec: Math.round(FISH_TIMEOUT_MS / 1000), fish: null, tts: null, groq: null };
+    const out = { ttsModel: TTS_MODEL, timeoutSec: Math.round(FISH_TIMEOUT_MS / 1000), fish: null, tts: [], groq: null };
     const step = async (fn) => {
       const t0 = Date.now();
       try {
@@ -263,17 +267,26 @@ app.get(
         if (r.status === 402) return { ok: false, message: 'Fish Audio 크레딧이 부족해요' };
         return r.ok ? { ok: true, message: '키가 정상이에요' } : { ok: false, message: `Fish Audio 응답 ${r.status}` };
       });
-    // 실제로 아주 짧게 읽혀 보기 (등록된 목소리가 있을 때)
+    // 실제로 아주 짧게 읽혀 보기: 지금 모델과 다른 후보 모델을 동시에 시험해서, 어느 쪽이 되는지 바로 보여 줌
     const tv = store.listVoices().find((x) => x.state === 'trained');
     const v = tv && store.getVoice(tv.id);
-    if (!v) out.tts = { ok: null, message: '등록된 목소리가 없어서 말하기 시험은 건너뛰었어요' };
-    else if (!out.fish.ok) out.tts = { ok: null, message: '키 확인이 먼저 통과해야 해요' };
-    else
-      out.tts = await step(async () => {
-        const r = await fishTTS(v, '안녕', { format: 'mp3', speed: 1 });
-        const bytes = (await r.arrayBuffer()).byteLength;
-        return { ok: bytes > 0, message: `"${v.name}" 목소리로 짧게 읽기에 성공했어요 (${TTS_MODEL})` };
-      });
+    out.tts = [];
+    if (!v) out.tts = [{ model: TTS_MODEL, ok: null, message: '등록된 목소리가 없어서 말하기 시험은 건너뛰었어요' }];
+    else if (!out.fish.ok) out.tts = [{ model: TTS_MODEL, ok: null, message: '키 확인이 먼저 통과해야 해요' }];
+    else {
+      const models = [...new Set([TTS_MODEL, 's2.1-pro-free', 's3-pro'])];
+      out.tts = await Promise.all(
+        models.map(async (model) => ({
+          model,
+          current: model === TTS_MODEL,
+          ...(await step(async () => {
+            const r = await fishTTS(v, '안녕', { model, timeoutMs: 30000 });
+            const bytes = (await r.arrayBuffer()).byteLength;
+            return { ok: bytes > 0, message: bytes > 0 ? '짧게 읽기에 성공했어요' : '빈 소리가 왔어요' };
+          })),
+        }))
+      );
+    }
     if (!GROQ_API_KEY) out.groq = { ok: false, message: 'GROQ_API_KEY 가 설정되지 않았어요' };
     else
       out.groq = await step(async () => {
