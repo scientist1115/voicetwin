@@ -652,6 +652,25 @@ $('#keyList').addEventListener('click', async (e) => {
   loadKeys();
 });
 
+$('#diagBtn').addEventListener('click', async () => {
+  const btn = $('#diagBtn');
+  busy(btn, true);
+  $('#diagOut').textContent = '확인하는 중… (최대 1분쯤 걸려요)';
+  try {
+    const d = await (await api('/api/diag')).json();
+    const row = (name, r) => {
+      const icon = r.ok === true ? '✅' : r.ok === false ? '❌' : '➖';
+      return `<div style="margin:4px 0">${icon} <b>${name}</b> · ${esc(r.message)}${r.ms != null ? ` <span class="muted">(${(r.ms / 1000).toFixed(1)}초)</span>` : ''}</div>`;
+    };
+    $('#diagOut').innerHTML = row('Fish Audio 키', d.fish) + row('말하기 시험', d.tts) + row('Groq 키', d.groq) +
+      `<div class="muted" style="margin-top:6px">모델: ${esc(d.ttsModel)} · 말하기 제한시간 ${d.timeoutSec}초</div>`;
+  } catch (err) {
+    $('#diagOut').textContent = err.message;
+  } finally {
+    busy(btn, false);
+  }
+});
+
 $('#apiVoice').addEventListener('change', () => renderDocs());
 
 function renderDocs() {
